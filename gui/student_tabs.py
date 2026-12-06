@@ -1,8 +1,7 @@
-import sqlite3
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
-    QComboBox,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -17,53 +16,65 @@ from gui import widgets
 
 
 def load_my_courses(student_id):
-    """학생이 신청한 수업 상세 목록을 조회한다."""
+    """학생이 신청한 수업 상세 목록을 한 번의 쿼리로 조회한다."""
     sql = """
         SELECT c.course_id, s.subject_name, p.name AS prof_name,
-               c.room_id, r.room_name, c.dept_id, c.grade, c.class_no
+               r.building, c.room_id, r.room_name, c.dept_id, c.grade, c.class_no,
+               GROUP_CONCAT(
+                   CONCAT(
+                       t.day, ' ',
+                       IF(t.period_type = '야간', '야간 ', ''),
+                       IF(t.begin_time = t.end_time,
+                          CONCAT(t.begin_time, '교시'),
+                          CONCAT(t.begin_time, '~', t.end_time, '교시')),
+                       ' (', p1.start_time, '~', p2.end_time, ')'
+                   )
+                   ORDER BY FIELD(t.day, '월', '화', '수', '목', '금', '토'), t.begin_time
+                   SEPARATOR ', '
+               ) AS time_text
         FROM Registration reg
         JOIN Course c ON reg.course_id = c.course_id
         JOIN Subject s ON c.subject_id = s.subject_id
         JOIN Professor p ON c.prof_num = p.prof_num
         JOIN Classroom r ON c.room_id = r.room_id
-        WHERE reg.student_id = ?
+        LEFT JOIN class_time t ON c.course_id = t.course_id
+        LEFT JOIN Period p1 ON p1.period_type = t.period_type AND p1.period_no = t.begin_time
+        LEFT JOIN Period p2 ON p2.period_type = t.period_type AND p2.period_no = t.end_time
+        WHERE reg.student_id = %s
+        GROUP BY c.course_id, s.subject_name, p.name, r.building, c.room_id, r.room_name, c.dept_id, c.grade, c.class_no
         ORDER BY c.course_id
     """
     rows = db.query(sql, (student_id,))
-    result = []
-    for row in rows:
-        item = dict(row)
-        item["time_text"] = format_course_time(item["course_id"])
-        result.append(item)
-    return result
+    return [dict(row) for row in rows]
 
 
 def load_my_course_ids(student_id):
     """학생이 신청한 수업 번호 목록을 돌려준다."""
-    sql = "SELECT course_id FROM Registration WHERE student_id = ? ORDER BY course_id"
+    sql = "SELECT course_id FROM Registration WHERE student_id = %s ORDER BY course_id"
     rows = db.query(sql, (student_id,))
     return [row["course_id"] for row in rows]
 
 
 def format_course_time(course_id):
-    """수업의 요일과 교시 정보를 한 줄 문자열로 만든다."""
+    """수업의 요일과 교시 및 실제 시각 정보를 한 줄 문자열로 만든다."""
     sql = """
-        SELECT day, period_type, begin_time, end_time
-        FROM class_time
-        WHERE course_id = ?
-        ORDER BY CASE day
-            WHEN "월" THEN 1 WHEN "화" THEN 2 WHEN "수" THEN 3
-            WHEN "목" THEN 4 WHEN "금" THEN 5 WHEN "토" THEN 6 ELSE 7
-        END, begin_time
+        SELECT t.day, t.period_type, t.begin_time, t.end_time,
+               p1.start_time, p2.end_time AS end_clock
+        FROM class_time t
+        JOIN Period p1 ON p1.period_type = t.period_type AND p1.period_no = t.begin_time
+        JOIN Period p2 ON p2.period_type = t.period_type AND p2.period_no = t.end_time
+        WHERE t.course_id = %s
+        ORDER BY FIELD(t.day, '월', '화', '수', '목', '금', '토'), t.begin_time
     """
     rows = db.query(sql, (course_id,))
     parts = []
     for row in rows:
         prefix = "야간 " if row["period_type"] == "야간" else ""
         if row["begin_time"] == row["end_time"]:
-            parts.append(f"{row['day']} {prefix}{row['begin_time']}교시")
+            period_str = f"{row['begin_time']}교시"
         else:
-            parts.append(f"{row['day']} {prefix}{row['begin_time']}~{row['end_time']}교시")
+            period_str = f"{row['begin_time']}~{row['end_time']}교시"
+        parts.append(f"{row['day']} {prefix}{period_str} ({row['start_time']}~{row['end_clock']})")
     return ", ".join(parts)
 
 
@@ -73,45 +84,69 @@ def load_departments():
     return [(row["dept_name"], row["dept_id"]) for row in rows]
 
 
+def load_class_numbers():
+    """ClassGroup 테이블에서 반 번호 목록을 중복 없이 조회한다."""
+    rows = db.query("SELECT DISTINCT class_no FROM ClassGroup ORDER BY class_no")
+    return [(f"{row['class_no']}반", row["class_no"]) for row in rows]
+
+
 def load_student_info(student_id):
     """학생의 소속 학과와 학년 정보를 조회한다."""
-    sql = "SELECT dept_id, grade, class_no FROM Student WHERE student_id = ?"
+    sql = "SELECT dept_id, grade, class_no FROM Student WHERE student_id = %s"
     return db.query_one(sql, (student_id,))
 
 
 def search_courses(dept_id, grade, class_no, keyword, student_id):
-    """검색 조건에 맞는 개설 수업 목록을 조회한다."""
+    """검색 조건에 맞는 개설 수업 목록을 한 번의 쿼리로 조회한다."""
     sql = """
         SELECT c.course_id, s.subject_name, p.name AS prof_name,
-               c.room_id, r.room_name, c.grade, c.class_no
+               r.building, c.room_id, r.room_name, c.grade, c.class_no,
+               GROUP_CONCAT(
+                   CONCAT(
+                       t.day, ' ',
+                       IF(t.period_type = '야간', '야간 ', ''),
+                       IF(t.begin_time = t.end_time,
+                          CONCAT(t.begin_time, '교시'),
+                          CONCAT(t.begin_time, '~', t.end_time, '교시')),
+                       ' (', p1.start_time, '~', p2.end_time, ')'
+                   )
+                   ORDER BY FIELD(t.day, '월', '화', '수', '목', '금', '토'), t.begin_time
+                   SEPARATOR ', '
+               ) AS time_text
         FROM Course c
         JOIN Subject s ON c.subject_id = s.subject_id
         JOIN Professor p ON c.prof_num = p.prof_num
         JOIN Classroom r ON c.room_id = r.room_id
+        LEFT JOIN class_time t ON c.course_id = t.course_id
+        LEFT JOIN Period p1 ON p1.period_type = t.period_type AND p1.period_no = t.begin_time
+        LEFT JOIN Period p2 ON p2.period_type = t.period_type AND p2.period_no = t.end_time
         WHERE 1 = 1
     """
     params = []
     if dept_id is not None:
-        sql += " AND c.dept_id = ?"
+        sql += " AND c.dept_id = %s"
         params.append(dept_id)
     if grade is not None:
-        sql += " AND c.grade = ?"
+        sql += " AND c.grade = %s"
         params.append(grade)
     if class_no is not None:
-        sql += " AND c.class_no = ?"
+        sql += " AND c.class_no = %s"
         params.append(class_no)
     if keyword:
-        sql += " AND s.subject_name LIKE ?"
+        sql += " AND s.subject_name LIKE %s"
         params.append(f"%{keyword.strip()}%")
 
-    sql += " ORDER BY c.course_id"
+    sql += """
+        GROUP BY c.course_id, s.subject_name, p.name, r.building, c.room_id, r.room_name, c.grade, c.class_no
+        ORDER BY c.course_id
+    """
     rows = db.query(sql, tuple(params))
     my_ids = set(load_my_course_ids(student_id))
 
     result = []
     for row in rows:
         item = dict(row)
-        item["time_text"] = format_course_time(item["course_id"])
+        item["time_text"] = item["time_text"] or ""
         item["target_text"] = f"{item['grade']}-{item['class_no']}"
         item["enrolled"] = item["course_id"] in my_ids
         result.append(item)
@@ -124,7 +159,7 @@ def check_register(student_id, course_id):
         return "신청할 수업을 먼저 선택하세요."
 
     dup = db.query_one(
-        "SELECT 1 FROM Registration WHERE student_id = ? AND course_id = ?",
+        "SELECT 1 FROM Registration WHERE student_id = %s AND course_id = %s",
         (student_id, course_id),
     )
     if dup:
@@ -135,7 +170,7 @@ def check_register(student_id, course_id):
         SELECT c.subject_id, s.subject_name
         FROM Course c
         JOIN Subject s ON c.subject_id = s.subject_id
-        WHERE c.course_id = ?
+        WHERE c.course_id = %s
         """,
         (course_id,),
     )
@@ -147,12 +182,12 @@ def check_register(student_id, course_id):
         SELECT 1
         FROM Registration reg
         JOIN Course c ON reg.course_id = c.course_id
-        WHERE reg.student_id = ? AND c.subject_id = ?
+        WHERE reg.student_id = %s AND c.subject_id = %s
         """,
         (student_id, target["subject_id"]),
     )
     if same_sub:
-        return f"같은 과목({target['subject_name']})의 다른 분반을 이미 신청했습니다."
+        return f"같은 과목({target['subject_name']})의 다른 분반을 이미 신청했습니다. 분반을 바꾸려면 [정정]을 쓰세요."
 
     my_ids = load_my_course_ids(student_id)
     conflicts = db.find_time_conflicts(course_id, my_ids)
@@ -163,7 +198,7 @@ def check_register(student_id, course_id):
             SELECT s.subject_name
             FROM Course c
             JOIN Subject s ON c.subject_id = s.subject_id
-            WHERE c.course_id = ?
+            WHERE c.course_id = %s
             """,
             (first_id,),
         )
@@ -176,9 +211,11 @@ def check_register(student_id, course_id):
 
 def register(student_id, course_id):
     """수강신청 테이블에 신청 내역을 저장한다."""
-    row = db.query_one("SELECT subject_id FROM Course WHERE course_id = ?", (course_id,))
+    row = db.query_one("SELECT subject_id FROM Course WHERE course_id = %s", (course_id,))
+    if not row:
+        raise ValueError("존재하지 않는 수업입니다.")
     db.execute(
-        "INSERT INTO Registration (student_id, course_id, subject_id) VALUES (?, ?, ?)",
+        "INSERT INTO Registration (student_id, course_id, subject_id) VALUES (%s, %s, %s)",
         (student_id, course_id, row["subject_id"]),
     )
 
@@ -186,9 +223,128 @@ def register(student_id, course_id):
 def cancel(student_id, course_id):
     """수강신청 테이블에서 해당 수업을 삭제한다."""
     db.execute(
-        "DELETE FROM Registration WHERE student_id = ? AND course_id = ?",
+        "DELETE FROM Registration WHERE student_id = %s AND course_id = %s",
         (student_id, course_id),
     )
+
+
+def load_other_sections(course_id):
+    """현재 수업과 같은 과목의 다른 분반 목록을 조회한다."""
+    sql = """
+        SELECT c.course_id, s.subject_name, p.name AS prof_name,
+               r.building, c.room_id, r.room_name, c.grade, c.class_no,
+               GROUP_CONCAT(
+                   CONCAT(
+                       t.day, ' ',
+                       IF(t.period_type = '야간', '야간 ', ''),
+                       IF(t.begin_time = t.end_time,
+                          CONCAT(t.begin_time, '교시'),
+                          CONCAT(t.begin_time, '~', t.end_time, '교시')),
+                       ' (', p1.start_time, '~', p2.end_time, ')'
+                   )
+                   ORDER BY FIELD(t.day, '월', '화', '수', '목', '금', '토'), t.begin_time
+                   SEPARATOR ', '
+               ) AS time_text
+        FROM Course c
+        JOIN Course base ON c.subject_id = base.subject_id
+        JOIN Subject s ON c.subject_id = s.subject_id
+        JOIN Professor p ON c.prof_num = p.prof_num
+        JOIN Classroom r ON c.room_id = r.room_id
+        LEFT JOIN class_time t ON c.course_id = t.course_id
+        LEFT JOIN Period p1 ON p1.period_type = t.period_type AND p1.period_no = t.begin_time
+        LEFT JOIN Period p2 ON p2.period_type = t.period_type AND p2.period_no = t.end_time
+        WHERE base.course_id = %s AND c.course_id <> %s
+        GROUP BY c.course_id, s.subject_name, p.name, r.building, c.room_id, r.room_name, c.grade, c.class_no
+        ORDER BY c.course_id
+    """
+    rows = db.query(sql, (course_id, course_id))
+    return [dict(row) for row in rows]
+
+
+def change_section(student_id, old_id, new_id):
+    """기존 수업을 삭제하고 새 분반으로 한 트랜잭션 안에서 정정한다."""
+    other_ids = [cid for cid in load_my_course_ids(student_id) if cid != old_id]
+    conflicts = db.find_time_conflicts(new_id, other_ids)
+    if conflicts:
+        first_id = conflicts[0]
+        info_row = db.query_one(
+            """
+            SELECT s.subject_name
+            FROM Course c
+            JOIN Subject s ON c.subject_id = s.subject_id
+            WHERE c.course_id = %s
+            """,
+            (first_id,),
+        )
+        sub_name = info_row["subject_name"] if info_row else str(first_id)
+        time_str = format_course_time(first_id)
+        return f"시간이 겹칩니다: {sub_name} ({time_str})"
+
+    row = db.query_one("SELECT subject_id FROM Course WHERE course_id = %s", (new_id,))
+    if not row:
+        return "존재하지 않는 수업입니다."
+
+    with db.transaction() as cur:
+        cur.execute(
+            "DELETE FROM Registration WHERE student_id = %s AND course_id = %s",
+            (student_id, old_id),
+        )
+        cur.execute(
+            "INSERT INTO Registration (student_id, course_id, subject_id) VALUES (%s, %s, %s)",
+            (student_id, new_id, row["subject_id"]),
+        )
+    return None
+
+
+class SectionDialog(QDialog):
+    """같은 과목의 다른 분반을 고르는 정정 대화창."""
+
+    def __init__(self, parent, sections):
+        super().__init__(parent)
+        self.setWindowTitle("분반 정정")
+        self.resize(720, 320)
+        self.selected_course_id = None
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("변경할 분반을 선택하세요."))
+
+        self.table = QTableWidget()
+        headers = ["번호", "과목", "교수", "건물", "강의실", "시간", "대상"]
+        rows = []
+        ids = []
+        for s in sections:
+            rows.append([
+                s["course_id"],
+                s["subject_name"],
+                s["prof_name"],
+                s["building"],
+                f"{s['room_id']} {s['room_name']}",
+                s["time_text"] or "",
+                f"{s['grade']}-{s['class_no']}",
+            ])
+            ids.append(s["course_id"])
+        widgets.fill_table(self.table, headers, rows, ids)
+        layout.addWidget(self.table)
+
+        btn_bar = QHBoxLayout()
+        btn_bar.addStretch()
+        self.ok_btn = QPushButton("선택한 분반으로 변경")
+        self.cancel_btn = QPushButton("닫기")
+        self.ok_btn.clicked.connect(self.on_confirm)
+        self.cancel_btn.clicked.connect(self.reject)
+        btn_bar.addWidget(self.ok_btn)
+        btn_bar.addWidget(self.cancel_btn)
+        layout.addLayout(btn_bar)
+
+    def on_confirm(self):
+        """선택한 분반 번호를 저장하고 창을 닫는다."""
+        cid = widgets.selected_id(self.table)
+        if cid is None:
+            widgets.error(self, "변경할 분반을 먼저 선택하세요.")
+            return
+        self.selected_course_id = cid
+        self.accept()
+
 
 class MyTimetableTab(QWidget):
     """학생의 주간 시간표 탭."""
@@ -231,12 +387,12 @@ class MyTimetableTab(QWidget):
         row = db.query_one(
             """
             SELECT c.course_id, s.subject_name, p.name AS prof_name,
-                   c.room_id, r.room_name, c.grade, c.class_no
+                   r.building, c.room_id, r.room_name, c.grade, c.class_no
             FROM Course c
             JOIN Subject s ON c.subject_id = s.subject_id
             JOIN Professor p ON c.prof_num = p.prof_num
             JOIN Classroom r ON c.room_id = r.room_id
-            WHERE c.course_id = ?
+            WHERE c.course_id = %s
             """,
             (course_id,),
         )
@@ -247,6 +403,7 @@ class MyTimetableTab(QWidget):
             f"수업번호: {row['course_id']}\n"
             f"과목명: {row['subject_name']}\n"
             f"담당교수: {row['prof_name']}\n"
+            f"건물: {row['building']}\n"
             f"강의실: {row['room_id']} ({row['room_name']})\n"
             f"대상: {row['grade']}학년 {row['class_no']}반\n"
             f"시간: {time_text}"
@@ -270,11 +427,13 @@ class CourseSearchTab(QWidget):
         filter_bar.addWidget(self.dept_combo)
 
         filter_bar.addWidget(QLabel("학년"))
-        self.grade_combo = widgets.combo([("전체", None), ("1학년", 1), ("2학년", 2), ("3학년", 3)])
+        self.grade_combo = widgets.combo(
+            [("전체", None), ("1학년", 1), ("2학년", 2), ("3학년", 3), ("4학년", 4)]
+        )
         filter_bar.addWidget(self.grade_combo)
 
         filter_bar.addWidget(QLabel("반"))
-        self.class_combo = widgets.combo([("전체", None), ("1반", 1), ("2반", 2), ("3반", 3), ("4반", 4)])
+        self.class_combo = widgets.combo([("전체", None)] + load_class_numbers())
         filter_bar.addWidget(self.class_combo)
 
         filter_bar.addWidget(QLabel("과목명"))
@@ -323,7 +482,7 @@ class CourseSearchTab(QWidget):
         keyword = self.keyword_input.text()
 
         courses = search_courses(dept_id, grade, class_no, keyword, self.student_id)
-        headers = ["번호", "과목", "교수", "강의실", "시간", "대상", "상태"]
+        headers = ["번호", "과목", "교수", "건물", "강의실", "시간", "대상", "상태"]
         rows = []
         ids = []
         for c in courses:
@@ -333,6 +492,7 @@ class CourseSearchTab(QWidget):
                 c["course_id"],
                 c["subject_name"],
                 c["prof_name"],
+                c["building"],
                 room_text,
                 c["time_text"],
                 c["target_text"],
@@ -368,8 +528,14 @@ class CourseSearchTab(QWidget):
 
         try:
             register(self.student_id, course_id)
-        except sqlite3.IntegrityError as e:
+        except ValueError as e:
+            widgets.error(self, str(e))
+            return
+        except db.IntegrityError as e:
             widgets.error(self, f"수강신청에 실패했습니다: {e}")
+            return
+        except db.DBError as e:
+            widgets.error(self, f"데이터베이스 오류가 발생했습니다: {e}")
             return
 
         widgets.info(self, "수강신청이 완료되었습니다.")
@@ -377,7 +543,7 @@ class CourseSearchTab(QWidget):
 
 
 class MyCoursesTab(QWidget):
-    """신청한 수강 내역 조회 및 취소 탭."""
+    """신청한 수강 내역 조회, 취소 및 분반 정정 탭."""
 
     def __init__(self, user):
         super().__init__()
@@ -391,10 +557,13 @@ class MyCoursesTab(QWidget):
 
         bottom_bar = QHBoxLayout()
         self.total_label = QLabel("총 0과목")
+        self.change_btn = QPushButton("분반 정정")
         self.cancel_btn = QPushButton("선택한 수업 취소")
+        self.change_btn.clicked.connect(self.on_change_section)
         self.cancel_btn.clicked.connect(self.on_cancel)
         bottom_bar.addWidget(self.total_label)
         bottom_bar.addStretch()
+        bottom_bar.addWidget(self.change_btn)
         bottom_bar.addWidget(self.cancel_btn)
         layout.addLayout(bottom_bar)
 
@@ -403,7 +572,7 @@ class MyCoursesTab(QWidget):
     def refresh(self):
         """신청한 수업 내역을 다시 읽어 표를 채운다."""
         courses = load_my_courses(self.student_id)
-        headers = ["번호", "과목", "교수", "강의실", "시간"]
+        headers = ["번호", "과목", "교수", "건물", "강의실", "시간"]
         rows = []
         ids = []
         for c in courses:
@@ -411,13 +580,47 @@ class MyCoursesTab(QWidget):
                 c["course_id"],
                 c["subject_name"],
                 c["prof_name"],
-                c["room_id"],
-                c["time_text"],
+                c["building"],
+                f"{c['room_id']} {c['room_name']}",
+                c["time_text"] or "",
             ])
             ids.append(c["course_id"])
 
         widgets.fill_table(self.table, headers, rows, ids)
         self.total_label.setText(f"총 {len(courses)}과목")
+
+    def on_change_section(self):
+        """선택한 수업을 같은 과목의 다른 분반으로 변경한다."""
+        old_id = widgets.selected_id(self.table)
+        if old_id is None:
+            widgets.error(self, "정정할 수업을 먼저 선택하세요.")
+            return
+
+        sections = load_other_sections(old_id)
+        if not sections:
+            widgets.info(self, "변경할 수 있는 다른 분반이 없습니다.")
+            return
+
+        dlg = SectionDialog(self, sections)
+        if dlg.exec() != QDialog.DialogCode.Accepted or dlg.selected_course_id is None:
+            return
+
+        new_id = dlg.selected_course_id
+        try:
+            err_msg = change_section(self.student_id, old_id, new_id)
+        except db.IntegrityError as e:
+            widgets.error(self, f"분반 정정에 실패했습니다: {e}")
+            return
+        except db.DBError as e:
+            widgets.error(self, f"데이터베이스 오류가 발생했습니다: {e}")
+            return
+
+        if err_msg:
+            widgets.error(self, err_msg)
+            return
+
+        widgets.info(self, "분반 정정이 완료되었습니다.")
+        self.refresh()
 
     def on_cancel(self):
         """선택한 수업을 확인 후 취소한다."""
@@ -432,7 +635,7 @@ class MyCoursesTab(QWidget):
 
         try:
             cancel(self.student_id, course_id)
-        except sqlite3.Error as e:
+        except db.DBError as e:
             widgets.error(self, f"수강 취소에 실패했습니다: {e}")
             return
 
@@ -445,5 +648,5 @@ def make_tabs(user):
     return [
         ("내 시간표", MyTimetableTab(user)),
         ("수업 찾기·신청", CourseSearchTab(user)),
-        ("수강 내역·취소", MyCoursesTab(user)),
+        ("수강 내역·취소·정정", MyCoursesTab(user)),
     ]
