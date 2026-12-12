@@ -121,6 +121,8 @@ def fill_table(table, headers, rows, ids=None):
 
 	table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
 	table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+	table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+	table.verticalHeader().setVisible(False)
 	table.horizontalHeader().setStretchLastSection(True)
 	table.resizeColumnsToContents()
 	table.row_id = list(ids) if ids is not None else []	#숨겨둔 id목록(selected_id가 읽음)

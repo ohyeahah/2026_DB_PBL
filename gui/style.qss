@@ -42,3 +42,13 @@ QScrollBar::handle:horizontal { background: #D1D5DB; border-radius: 4px; min-wid
 QPushButton:disabled { background: #CBD5E1; color: #F1F5F9; }
 QPushButton[secondary="true"]:disabled { background: #F8FAFC; color: #CBD5E1; border: 1px solid #E5E7EB; }
 QLineEdit:disabled, QComboBox:disabled { background: #F3F4F6; color: #9CA3AF; }
+QHeaderView { background: #F9FAFB; border: none; }
+QTableWidget { background: white; alternate-background-color: #F9FAFB; }
+QComboBox QAbstractItemView {
+    background: white;
+    color: #1F2937;
+    border: 1px solid #D1D5DB;
+    selection-background-color: #DBEAFE;
+    selection-color: #1E3A8A;
+    outline: 0;
+}

@@ -116,6 +116,10 @@ class GroupTimetableTab(QWidget):
         for label, box in [('학과', self.dept), ('학년', self.grade), ('반', self.section)]:
             filters.addWidget(QLabel(label))
             filters.addWidget(box)
+        filters.addStretch()
+        self.dept.setMinimumWidth(160)
+        self.grade.setMinimumWidth(90)
+        self.section.setMinimumWidth(80)
         layout.addLayout(filters)
         layout.addWidget(self.grid)
         self.dept.currentIndexChanged.connect(self.on_dept)
@@ -136,13 +140,13 @@ class GroupTimetableTab(QWidget):
     def on_dept(self):
         # 선택 학과의 학년 표시
         grades = sorted({r['grade'] for r in self.groups if r['dept_id'] == self.dept.currentData()})
-        set_choices(self.grade, [(str(g), g) for g in grades])
+        set_choices(self.grade, [(f'{g}학년', g) for g in grades])
         self.on_grade()
 
     def on_grade(self):
         # 선택 학과와 학년의 반 표시
         sections = [r['class_no'] for r in self.groups if (r['dept_id'], r['grade']) == (self.dept.currentData(), self.grade.currentData())]
-        set_choices(self.section, [(str(g), g) for g in sections])
+        set_choices(self.section, [(f'{g}반', g) for g in sections])
         self.on_section()
 
     def on_section(self):

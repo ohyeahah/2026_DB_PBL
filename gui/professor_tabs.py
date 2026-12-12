@@ -154,6 +154,9 @@ class RoomCoursesTab(QWidget):
         for label, box in [('건물', self.building), ('강의실', self.room)]:
             filters.addWidget(QLabel(label))
             filters.addWidget(box)
+        filters.addStretch()
+        self.building.setMinimumWidth(140)
+        self.room.setMinimumWidth(220)
         body.addWidget(self.table, 3)
         body.addWidget(self.grid, 2)
         layout.addLayout(filters)
