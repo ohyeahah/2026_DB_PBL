@@ -1,0 +1,44 @@
+/* 빵사조 수강신청 - 공통 스타일 */
+* { font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR"; font-size: 13px; color: #1F2937; }
+QMainWindow, QDialog { background: #F4F6FB; }
+
+#header { background: #1E3A8A; }
+#header QLabel { color: white; }
+#appTitle { font-size: 17px; font-weight: 700; }
+#userLabel { color: #C7D2FE; }
+#logoutBtn { background: transparent; color: white; border: 1px solid #93A5D9; border-radius: 6px; padding: 5px 14px; }
+#logoutBtn:hover { background: #2B4AA0; }
+
+QTabWidget::pane { border: none; background: #F4F6FB; top: -1px; }
+QTabBar::tab { background: transparent; color: #6B7280; padding: 10px 18px; margin-right: 4px;
+               border: none; border-bottom: 3px solid transparent; font-weight: 600; }
+QTabBar::tab:selected { color: #1E3A8A; border-bottom: 3px solid #1E3A8A; }
+QTabBar::tab:hover:!selected { color: #374151; }
+
+QTableWidget { background: white; border: 1px solid #E5E7EB; border-radius: 10px;
+               gridline-color: #EEF0F4; selection-background-color: #DBEAFE; selection-color: #1F2937; }
+QHeaderView::section { background: #F9FAFB; color: #6B7280; font-weight: 600; border: none;
+                       border-bottom: 1px solid #E5E7EB; padding: 8px 6px; }
+QTableWidget#timetable { gridline-color: #E5E7EB; }
+QTableWidget#timetable::item { padding: 2px; font-size: 12px; }
+
+QPushButton { background: #1E3A8A; color: white; border: none; border-radius: 6px; padding: 7px 16px; font-weight: 600; }
+QPushButton:hover { background: #2B4AA0; }
+QPushButton:pressed { background: #172E6E; }
+QPushButton[secondary="true"] { background: white; color: #1E3A8A; border: 1px solid #C7D2FE; }
+
+QLineEdit, QComboBox { background: white; border: 1px solid #D1D5DB; border-radius: 6px; padding: 6px 8px; min-height: 18px; }
+QLineEdit:focus, QComboBox:focus { border: 1px solid #1E3A8A; }
+
+QLabel#sectionTitle { font-size: 15px; font-weight: 700; color: #111827; }
+QLabel#hint { color: #9CA3AF; font-size: 12px; }
+QStatusBar { background: white; color: #6B7280; border-top: 1px solid #E5E7EB; }
+QTableCornerButton::section { background: #F9FAFB; border: none; border-bottom: 1px solid #E5E7EB; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
+QScrollBar::handle:vertical { background: #D1D5DB; border-radius: 4px; min-height: 30px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
+QScrollBar::handle:horizontal { background: #D1D5DB; border-radius: 4px; min-width: 30px; }
+QPushButton:disabled { background: #CBD5E1; color: #F1F5F9; }
+QPushButton[secondary="true"]:disabled { background: #F8FAFC; color: #CBD5E1; border: 1px solid #E5E7EB; }
+QLineEdit:disabled, QComboBox:disabled { background: #F3F4F6; color: #9CA3AF; }
