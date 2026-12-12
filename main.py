@@ -54,6 +54,11 @@ def main():
 	qt_app = QApplication(sys.argv)
 	# 창이 다 닫혀도 프로그램이 안끝나게 함.
 	qt_app.setQuitOnLastWindowClosed(False)
+	
+	style_path = os.path.join(main_dir, "gui", "style.qss")
+	if os.path.exists(style_path):
+		with open(style_path, encoding="utf-8") as f:
+			qt_app.setStyleSheet(f.read())
 
 	if not config_check():
 		return 1
