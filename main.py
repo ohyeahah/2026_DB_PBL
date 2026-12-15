@@ -19,6 +19,12 @@ def server_check(db):
 	"""DB 서버에 실제로 접속해 봄. 실패하면 안내하고 False."""
 	try:
 		db.get_conn()
+	except UnicodeError as error:
+		QMessageBox.critical(
+			None, "설정 확인 필요",
+			f"config.py의 접속 정보에 한글이 들어 있습니다.\n서버 주소, 아이디, 비밀번호를 영어와 숫자로 적어 주세요.\n\n{error}",
+		)
+		return False
 	except (db.DBError, OSError) as error:
 		QMessageBox.critical(
 			None, "서버 연결 실패",

@@ -66,23 +66,18 @@ class CourseDialog(QDialog):
 		subject_row.addWidget(self.new_subject_input, 1)
 		form.addRow("과목", subject_row)
 
-		group = read_class_group()
+		self.groups = read_class_group()
 		dept_items = []
-		grades = []
-		classes = []
-		for g in group:
+		for g in self.groups:
 			item = (g["dept_name"], g["dept_id"])
 			if item not in dept_items:
 				dept_items.append(item)
-			if g["grade"] not in grades:
-				grades.append(g["grade"])
-			if g["class_no"] not in classes:
-				classes.append(g["class_no"])
-		grades.sort()
-		classes.sort()
 		self.dept_combo = widgets.combo(dept_items)
-		self.grade_combo = widgets.combo([(f"{n}학년", n) for n in grades])
-		self.class_combo = widgets.combo([(f"{n}반", n) for n in classes])
+		self.grade_combo = QComboBox()
+		self.class_combo = QComboBox()
+		self.dept_combo.currentIndexChanged.connect(self.on_dept_changed)
+		self.grade_combo.currentIndexChanged.connect(self.on_grade_changed)
+		self.on_dept_changed()
 		target_row = QHBoxLayout()
 		for box in (self.dept_combo, self.grade_combo, self.class_combo):
 			target_row.addWidget(box)
@@ -142,6 +137,18 @@ class CourseDialog(QDialog):
 		select_value(self.room_combo, initial.get("room_id"))
 		self.class_times = [dict(time) for time in initial.get("times", [])]
 		self.refresh_time_list()
+
+	def on_dept_changed(self):
+		dept_id = self.dept_combo.currentData()
+		grades = sorted({g["grade"] for g in self.groups if g["dept_id"] == dept_id})
+		set_item(self.grade_combo, [(f"{n}학년", n) for n in grades])
+		self.on_grade_changed()
+
+	def on_grade_changed(self):
+		dept_id = self.dept_combo.currentData()
+		grade = self.grade_combo.currentData()
+		classes = sorted({g["class_no"] for g in self.groups if g["dept_id"] == dept_id and g["grade"] == grade})
+		set_item(self.class_combo, [(f"{n}반", n) for n in classes])
 
 	def on_type_changed(self):
 		count = widgets.default_period_count[self.type_combo.currentData()]

@@ -28,8 +28,9 @@ def load_courses(prof_num=None, building=None, room_id=None, course_id=None):
         JOIN Classroom r ON c.room_id=r.room_id
         LEFT JOIN (
             SELECT ct.course_id, GROUP_CONCAT(
-                CONCAT(ct.day, ' ', ct.period_type, ' ', ct.begin_time, '~', ct.end_time,
-                       '교시 (', a.start_time, '~', b.end_time, ')')
+                CONCAT(ct.day, ' ', ct.period_type, ' ',
+                       IF(ct.begin_time = ct.end_time, ct.begin_time, CONCAT(ct.begin_time, '~', ct.end_time)),
+                       '교시 (', LEFT(a.start_time, 5), '~', LEFT(b.end_time, 5), ')')
                 ORDER BY FIELD(ct.day,'월','화','수','목','금','토'), a.start_time
                 SEPARATOR ', ') AS time_text
             FROM class_time ct

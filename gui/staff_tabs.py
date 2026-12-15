@@ -20,6 +20,19 @@ CONFLICTS = '''
       AND (x.room_id=y.room_id OR x.prof_num=y.prof_num OR
            (x.dept_id=y.dept_id AND x.grade=y.grade AND x.class_no=y.class_no))
 '''
+STUDENT_CONFLICTS = '''
+    SELECT DISTINCT me.student_id, other.course_id AS other_id, a.day
+    FROM Registration me
+    JOIN Registration other ON other.student_id=me.student_id AND other.course_id<>me.course_id
+    JOIN class_time a ON a.course_id=me.course_id
+    JOIN class_time b ON b.course_id=other.course_id AND b.day=a.day
+    JOIN Period ap ON ap.period_type=a.period_type AND ap.period_no=a.begin_time
+    JOIN Period az ON az.period_type=a.period_type AND az.period_no=a.end_time
+    JOIN Period bp ON bp.period_type=b.period_type AND bp.period_no=b.begin_time
+    JOIN Period bz ON bz.period_type=b.period_type AND bz.period_no=b.end_time
+    WHERE me.course_id=%s AND ap.start_time < bz.end_time AND bp.start_time < az.end_time
+    ORDER BY me.student_id, other_id
+'''
 FLAGS = '''x.room_id=y.room_id AS room, x.prof_num=y.prof_num AS professor,
            (x.dept_id=y.dept_id AND x.grade=y.grade AND x.class_no=y.class_no) AS cohort'''
 
@@ -65,9 +78,15 @@ def save_course(data, course_id=None):
             cur.execute('INSERT INTO Course (subject_id, dept_id, grade, class_no, prof_num, room_id) VALUES (%s,%s,%s,%s,%s,%s)', params)
             course_id = cur.lastrowid
         else:
-            cur.execute('SELECT course_id FROM Course WHERE course_id=%s FOR UPDATE', (course_id,))
-            if not cur.fetchone():
+            cur.execute('SELECT subject_id FROM Course WHERE course_id=%s FOR UPDATE', (course_id,))
+            old = cur.fetchone()
+            if not old:
                 raise ValueError('이미 삭제된 수업입니다.')
+            if old['subject_id'] != subject_id:
+                cur.execute('SELECT COUNT(*) AS total FROM Registration WHERE course_id=%s', (course_id,))
+                total = cur.fetchone()['total']
+                if total:
+                    raise ValueError(f'수강생 {total}명이 있어 과목을 바꿀 수 없습니다.\n과목을 바꾸려면 새 수업으로 등록하세요.')
             cur.execute('UPDATE Course SET subject_id=%s, dept_id=%s, grade=%s, class_no=%s, prof_num=%s, room_id=%s WHERE course_id=%s', params + (course_id,))
             cur.execute('DELETE FROM class_time WHERE course_id=%s', (course_id,))
         intervals = []
@@ -89,6 +108,10 @@ def save_course(data, course_id=None):
         collisions = cur.fetchall()
         if collisions:
             raise ValueError('다음 수업과 시간이 겹칩니다:\n' + '\n'.join(f"{r['course_id']}번 · {r['day']} · {reasons(r)}" for r in collisions))
+        cur.execute(STUDENT_CONFLICTS, (course_id,))
+        clashes = cur.fetchall()
+        if clashes:
+            raise ValueError('이 수업을 신청한 학생의 다른 수업과 시간이 겹칩니다:\n' + '\n'.join(f"학번 {r['student_id']} · {r['other_id']}번 수업 · {r['day']}" for r in clashes))
     return course_id
 
 
@@ -252,7 +275,19 @@ class CourseAdminTab(QWidget):
         super().__init__()
         self.table = QTableWidget()
         self.detail = CourseDetailTab(user, all_courses=True)
+        self.rows = []
+        self.keyword = QLineEdit()
+        self.keyword.setPlaceholderText('과목명, 교수, 학과, 강의실 또는 수업 번호')
+        self.keyword.returnPressed.connect(self.show_rows)
+        search_button = QPushButton('검색')
+        search_button.clicked.connect(self.show_rows)
+        self.count = QLabel()
+        search = QHBoxLayout()
+        search.addWidget(self.keyword, 1)
+        search.addWidget(search_button)
+        search.addWidget(self.count)
         layout, buttons = QVBoxLayout(self), QHBoxLayout()
+        layout.addLayout(search)
         for label, handler in [('등록', self.on_add), ('수정', self.on_edit), ('삭제', self.on_delete)]:
             button = QPushButton(label)
             button.clicked.connect(handler)
@@ -265,10 +300,18 @@ class CourseAdminTab(QWidget):
     def refresh(self):
         # 수업 관리 표와 상세·명단 갱신
         try:
-            fill_courses(self.table, load_courses())
+            self.rows = load_courses()
+            self.show_rows()
             self.detail.refresh()
         except db.DBError as exc:
             widgets.error(self, f'수업 목록 조회 실패: {exc}')
+
+    def show_rows(self):
+        word = self.keyword.text().strip().lower()
+        keys = ('course_id', 'subject_name', 'professor', 'dept_name', 'building', 'room_id', 'room_name', 'time_text')
+        rows = [r for r in self.rows if not word or any(word in str(r[k]).lower() for k in keys)]
+        fill_courses(self.table, rows)
+        self.count.setText(f'{len(rows)}개 수업')
 
     def on_selection(self):
         # 표에서 선택한 수업의 상세·명단 열기

@@ -27,7 +27,7 @@ def load_my_courses(student_id):
                        IF(t.begin_time = t.end_time,
                           CONCAT(t.begin_time, '교시'),
                           CONCAT(t.begin_time, '~', t.end_time, '교시')),
-                       ' (', p1.start_time, '~', p2.end_time, ')'
+                       ' (', LEFT(p1.start_time, 5), '~', LEFT(p2.end_time, 5), ')'
                    )
                    ORDER BY FIELD(t.day, '월', '화', '수', '목', '금', '토'), t.begin_time
                    SEPARATOR ', '
@@ -74,7 +74,7 @@ def format_course_time(course_id):
             period_str = f"{row['begin_time']}교시"
         else:
             period_str = f"{row['begin_time']}~{row['end_time']}교시"
-        parts.append(f"{row['day']} {prefix}{period_str} ({row['start_time']}~{row['end_clock']})")
+        parts.append(f"{row['day']} {prefix}{period_str} ({widgets.format_time(row['start_time'])}~{widgets.format_time(row['end_clock'])})")
     return ", ".join(parts)
 
 
@@ -108,7 +108,7 @@ def search_courses(dept_id, grade, class_no, keyword, student_id):
                        IF(t.begin_time = t.end_time,
                           CONCAT(t.begin_time, '교시'),
                           CONCAT(t.begin_time, '~', t.end_time, '교시')),
-                       ' (', p1.start_time, '~', p2.end_time, ')'
+                       ' (', LEFT(p1.start_time, 5), '~', LEFT(p2.end_time, 5), ')'
                    )
                    ORDER BY FIELD(t.day, '월', '화', '수', '목', '금', '토'), t.begin_time
                    SEPARATOR ', '
@@ -240,7 +240,7 @@ def load_other_sections(course_id):
                        IF(t.begin_time = t.end_time,
                           CONCAT(t.begin_time, '교시'),
                           CONCAT(t.begin_time, '~', t.end_time, '교시')),
-                       ' (', p1.start_time, '~', p2.end_time, ')'
+                       ' (', LEFT(p1.start_time, 5), '~', LEFT(p2.end_time, 5), ')'
                    )
                    ORDER BY FIELD(t.day, '월', '화', '수', '목', '금', '토'), t.begin_time
                    SEPARATOR ', '
@@ -606,6 +606,8 @@ class MyCoursesTab(QWidget):
             return
 
         new_id = dlg.selected_course_id
+        if not widgets.ask(self, f"지금: {format_course_time(old_id)}\n변경: {format_course_time(new_id)}\n{db.course_label(new_id)}\n이 분반으로 정정할까요?"):
+            return
         try:
             err_msg = change_section(self.student_id, old_id, new_id)
         except db.IntegrityError as e:
